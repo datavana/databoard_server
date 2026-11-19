@@ -206,10 +206,11 @@ async def task_add(
             The category will be used as value attribute in the annotation.
 
     The parse task parses the input texts and returns XML. It does not use a LLM.
-    It requires the following options. Otherwise, the request is rejected with status 400:
+    The rules option is a dict containing:
     - formalism: The kind of the parser, for example 'ebnf'.
     - dialect: The notation of the input texts, for example 'dio'.
-    - rules: Reserved for later use. The value is accepted but not processed yet.
+    For example: "options": {"rules": {"formalism": "ebnf", "dialect": "dio"}}.
+    The pair must identify a supported parser or the request is rejected with status 400.
     The input is split into one task per text. The response identifies the whole batch
     with a single id, as for all other tasks. When getting the task status, the result
     is a list with one entry per input in input order, including the entries that are
