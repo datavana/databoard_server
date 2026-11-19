@@ -24,7 +24,7 @@ def stubParser():
     unregister_parser('stub', 'test')
 
 
-OPTIONS = {'formalism': 'stub', 'dialect': 'test'}
+OPTIONS = {'rules': {'formalism': 'stub', 'dialect': 'test'}}
 
 
 def submit(client, inputs):

@@ -19,7 +19,7 @@ def stubParser():
 
 
 def postParse(client, input, options=None):
-    options = {'formalism': 'stub', 'dialect': 'test'} if options is None else options
+    options = {'rules': {'formalism': 'stub', 'dialect': 'test'}} if options is None else options
     return client.post('/tasks/run', json={'task': 'parse', 'input': input, 'options': options})
 
 
@@ -67,17 +67,90 @@ def test_single_string_runs_as_group_of_one(client):
     assert batch.results[0].get()['xml'] == '<stub>only</stub>'
 
 
-# rules are accepted, so clients can already send them before they are processed.
-def test_rules_are_accepted(client):
-    response = postParse(client, ['a'], {'formalism': 'stub', 'dialect': 'test', 'rules': {'x': 1}})
+def test_rules_select_parser_and_reach_task(client, monkeypatch):
+    received = []
+    original = StubParserClient.answer
+
+    def record(self, content):
+        received.append(self.settings['rules'])
+        return original(self, content)
+
+    monkeypatch.setattr(StubParserClient, 'answer', record)
+    rules = {'formalism': 'stub', 'dialect': 'test'}
+    response = postParse(client, ['a'], {'rules': rules})
 
     assert response.status_code == 200
     assert response.json()['state'] == 'SUCCESS'
+    assert response.json()['result'][0]['result']['xml'] == '<stub>a</stub>'
+    assert received == [rules]
+
+
+def test_direct_options_do_not_change_parser_selected_by_rules(client):
+    response = postParse(client, ['a'], {
+        'formalism': 'unknown', 'dialect': 'unknown',
+        'rules': {'formalism': 'stub', 'dialect': 'test'}
+    })
+
+    assert response.status_code == 200
+
+
+def test_direct_options_cannot_select_parser(client):
+    response = postParse(client, ['a'], {'formalism': 'stub', 'dialect': 'test'})
+
+    assert response.status_code == 400
+    assert 'rules' in response.json()['msg']
+
+
+def test_direct_options_cannot_fill_missing_rules(client):
+    response = postParse(client, ['a'], {
+        'formalism': 'stub', 'dialect': 'test', 'rules': {'formalism': 'stub'}
+    })
+
+    assert response.status_code == 400
+    assert 'dialect' in response.json()['msg']
+
+
+def test_real_parser_accepts_rules(client):
+    response = postParse(client, ['<sco><sec><par><lno>Anno domini</lno></par></sec></sco>'], {
+        'rules': {'formalism': 'ebnf', 'dialect': 'dio'}
+    })
+
+    assert response.status_code == 200
+    result = response.json()['result'][0]['result']
+    assert set(result) == {'xml', 'errors', 'failed'}
+    assert result['failed'] is False
+
+
+@pytest.mark.parametrize('rules', ['stub', [], 1])
+def test_non_dict_rules_answer_400(client, rules):
+    response = postParse(client, ['a'], {'rules': rules})
+
+    assert response.status_code == 400
+    assert 'rules' in response.json()['msg']
+
+
+@pytest.mark.parametrize('rules, missing', [
+    ({'dialect': 'test'}, 'formalism'),
+    ({'formalism': 'stub'}, 'dialect'),
+    ({'formalism': ['stub'], 'dialect': 'test'}, 'formalism'),
+])
+def test_invalid_rules_fields_answer_400(client, rules, missing):
+    response = postParse(client, ['a'], {'rules': rules})
+
+    assert response.status_code == 400
+    assert missing in response.json()['msg']
+
+
+def test_unknown_rules_pair_answers_400(client):
+    response = postParse(client, ['a'], {'rules': {'formalism': 'ebnf', 'dialect': 'isodate'}})
+
+    assert response.status_code == 400
+    assert "'ebnf'" in response.json()['msg'] and "'isodate'" in response.json()['msg']
 
 
 # A missing formalism answers 400 with a message naming the field, so a client notices its mistake at once.
 def test_missing_formalism_answers_400(client):
-    response = postParse(client, ['a'], {'dialect': 'test'})
+    response = postParse(client, ['a'], {'rules': {'dialect': 'test'}})
 
     assert response.status_code == 400
     assert 'formalism' in response.json()['msg']
@@ -85,7 +158,7 @@ def test_missing_formalism_answers_400(client):
 
 # A missing dialect answers 400, so a text is never silently parsed with a default Dialect.
 def test_missing_dialect_answers_400(client):
-    response = postParse(client, ['a'], {'formalism': 'stub'})
+    response = postParse(client, ['a'], {'rules': {'formalism': 'stub'}})
 
     assert response.status_code == 400
     assert 'dialect' in response.json()['msg']
@@ -100,7 +173,7 @@ def test_missing_options_answer_400(client):
 
 # A pair without a parser answers 400 and names the pair, so users see which combination is not supported.
 def test_unknown_pair_answers_400_naming_the_pair(client):
-    response = postParse(client, ['a'], {'formalism': 'ebnf', 'dialect': 'isodate'})
+    response = postParse(client, ['a'], {'rules': {'formalism': 'ebnf', 'dialect': 'isodate'}})
 
     assert response.status_code == 400
     assert "'ebnf'" in response.json()['msg'] and "'isodate'" in response.json()['msg']
@@ -108,7 +181,7 @@ def test_unknown_pair_answers_400_naming_the_pair(client):
 
 # Options that are not strings answer 400 instead of crashing the server.
 def test_non_string_option_answers_400(client):
-    response = postParse(client, ['a'], {'formalism': ['stub'], 'dialect': 'test'})
+    response = postParse(client, ['a'], {'rules': {'formalism': ['stub'], 'dialect': 'test'}})
 
     assert response.status_code == 400
 
@@ -121,12 +194,17 @@ def test_empty_input_answers_400(client):
 
 
 # A rejected request starts no task at all, so invalid requests do not use up worker capacity.
-def test_rejected_request_starts_no_task(client, monkeypatch):
+@pytest.mark.parametrize('options', [
+    {'formalism': 'ebnf', 'dialect': 'isodate'},
+    {'rules': {'formalism': 'ebnf', 'dialect': 'isodate'}},
+    {'rules': []},
+])
+def test_rejected_request_starts_no_task(client, monkeypatch, options):
     started = []
     monkeypatch.setattr(worker.parse, 'apply_async', lambda *a, **k: started.append(1))
     monkeypatch.setattr(worker.parse, 's', lambda *a, **k: started.append(1))
 
-    postParse(client, ['a'], {'formalism': 'ebnf', 'dialect': 'isodate'})
+    postParse(client, ['a'], options)
 
     assert started == []
 
