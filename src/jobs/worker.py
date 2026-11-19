@@ -334,8 +334,6 @@ class ParseTask(BaseTask):
 
     def prepareSettings(self, payloadOptions):
         return {
-            'formalism': payloadOptions.get('formalism'),
-            'dialect': payloadOptions.get('dialect'),
             'rules': payloadOptions.get('rules')
         }
 
@@ -345,7 +343,7 @@ def parse(self, text, options={}):
     Parse a single text.
 
     :param text: The text to parse
-    :param options: formalism, dialect and rules
+    :param options: rules containing formalism and dialect
     :return: A dict with the keys xml, errors and failed
     """
     workflowSettings = self.prepareSettings(options)
@@ -358,7 +356,7 @@ def submitParse(inputs, options):
     The group is saved so that it can be restored by its id.
 
     :param inputs: A string or a list of strings
-    :param options: formalism, dialect and rules
+    :param options: rules containing formalism and dialect
     :return: The group result. Its id identifies the whole batch.
     :raises InvalidRequest: If an option is missing, or no parser exists for formalism and dialect
     """
@@ -366,17 +364,16 @@ def submitParse(inputs, options):
     if len(inputs) == 0:
         raise InvalidRequest("No input")
 
-    for name in ('formalism', 'dialect'):
-        if not options.get(name):
-            raise InvalidRequest(f"Missing option '{name}'")
-        if not isinstance(options[name], str):
-            raise InvalidRequest(f"Option '{name}' must be a string")
+    try:
+        parserOptions = ParseWorkflow.parserSettings(options)
+    except ValueError as error:
+        raise InvalidRequest(str(error)) from error
 
-    formalism, dialect = options['formalism'], options['dialect']
+    formalism, dialect = parserOptions['formalism'], parserOptions['dialect']
     if not has_parser(formalism, dialect):
         raise InvalidRequest(f"No parser for formalism '{formalism}' and dialect '{dialect}'")
 
-    taskOptions = {key: options.get(key) for key in ('formalism', 'dialect', 'rules')}
+    taskOptions = {'rules': options['rules']}
     batch = group(parse.s(text, taskOptions) for text in inputs).apply_async()
     batch.save()
     return batch
