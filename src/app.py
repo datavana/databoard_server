@@ -224,6 +224,7 @@ async def task_add(
              Currently, only 'dio' is supported as a model.
 
     The following options are supported for all LLM task types:
+
     - model: The model to use, overrides the server default.
              Candidates are: 'Llama-3.3-70B' (default), 'mistral-small',
                              'gemma-3-27b-it', 'gemma-3',
@@ -231,7 +232,8 @@ async def task_add(
     - temperature: The temperature to use (overrides the server default which is NOT_GIVEN).
     - raw: If true, returns the raw LLM output and by passes all task post-processing (default: false).
 
-    Prompts:
+    All LLM task types support custom prompts:
+
     In the options, you can optionally define a custom prompt template name in the `prompts` key.
     The  prompt template files matching the name must be available on the server.
     Alternatively, provide an object with the prompt text in the `user` and `system` values.
@@ -284,6 +286,7 @@ async def task_add(
           }
       }
     }
+   ```
 
     The format key (also available as the `format` query parameter on the status
     endpoint) selects the shape of the result:
@@ -299,7 +302,7 @@ async def task_add(
     an input with parse errors has the state FAILURE. The overall state is PENDING while
     any input is pending, then SUCCESS, MIXED (some inputs failed) or FAILURE (all inputs failed).
 
-    ```
+
 
     :param user:
     :param request:

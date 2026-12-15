@@ -8,3 +8,4 @@ numpy==1.21.6
 python-multipart
 openai
 python-dotenv
+DHParser>=1.8.2,<1.9
