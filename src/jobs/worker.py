@@ -1,8 +1,7 @@
 import os
+import asyncio
 
 import numpy as np
-#from kombu import Connection, Queue
-import asyncio
 
 from celery import Celery, Task, group
 from celery.result import AsyncResult, GroupResult
@@ -13,7 +12,6 @@ from databoard_core.flows import SummaryWorkflow
 from databoard_core.flows import AnnoWorkflow
 from databoard_core.flows import TripleWorkflow
 from databoard_core.flows import ParseWorkflow
-from databoard_core.clients import has_parser
 
 # Remove data from log
 trace.LOG_SUCCESS = """\
@@ -31,22 +29,31 @@ celery = Celery(
     backend='file://' + jobsFolder
 )
 
+
+class InvalidRequest(ValueError):
+    """
+    The task request is invalid and the client has to correct it.
+    """
+
+
 async def getQueueLength():
     i = celery.control.inspect()
     scheduled = i.scheduled() or {}
     active = i.active() or {}
-    #reserved = i.reserved() or {}
 
     scheduled_count = sum(len(tasks) for tasks in scheduled.values())
     active_count = sum(len(tasks) for tasks in active.values())
-    #reserved_count = sum(len(tasks) for tasks in reserved.values())
 
     return scheduled_count + active_count
 
 
+# --- Status helpers -------------------------------------------------------
+
 def _is_non_empty(value):
     if value is None:
         return False
+    if isinstance(value, bool):
+        return value
     if isinstance(value, float) and np.isnan(value):
         return False
     if isinstance(value, str):
@@ -54,14 +61,71 @@ def _is_non_empty(value):
     return True
 
 
+def _answer_state(answer):
+    """
+    The state of a single finished input.
+
+    An answer with a non-empty db_status is considered failed. Both LLM and
+    parse answers carry a db_status, so they share one status derivation.
+
+    :param answer: One entry of a task's 'answers' list.
+    :return: 'SUCCESS' or 'FAILURE'
+    """
+    if isinstance(answer, Exception):
+        return 'FAILURE'
+    if not isinstance(answer, dict):
+        return 'SUCCESS'
+    if _is_non_empty(answer.get('db_status')):
+        return 'FAILURE'
+    return 'SUCCESS'
+
+
+# The db_* field names are the canonical ones. For backward compatibility, the
+# LLM tasks expose them under the deprecated llm_* names in the HTTP response.
+# New clients should use the db_* names.
+_LEGACY_FIELDS = {
+    'db_result': 'llm_result',
+    'db_status': 'llm_status',
+    'db_tokens': 'llm_tokens',
+}
+
+
+def _to_legacy_fields(answer):
+    """Rename the db_* fields of an answer to the deprecated llm_* names."""
+    if not isinstance(answer, dict):
+        return answer
+    legacy = dict(answer)
+    for db_name, llm_name in _LEGACY_FIELDS.items():
+        if db_name in legacy:
+            legacy[llm_name] = legacy.pop(db_name)
+    return legacy
+
+
+def _aggregate(states):
+    """
+    Combine the states of a list of inputs into an overall state.
+
+    :param states: A list of 'SUCCESS' and 'FAILURE'
+    :return: 'SUCCESS', 'MIXED' or 'FAILURE'
+    """
+    failed = states.count('FAILURE')
+    if failed == 0:
+        return 'SUCCESS'
+    if failed == len(states):
+        return 'FAILURE'
+    return 'MIXED'
+
+
 def _derive_result_state(task_state, task_info):
     """
-    Check the answers. A llm_status field indicates errors.
-    In this case, revise the task result state.
+    Revise the state of a single task based on the answers it contains.
 
-    :param task_state:
-    :param task_info:
-    :return:
+    An input with an error counts as failed. All inputs failed means
+    FAILURE, some inputs failed means MIXED.
+
+    :param task_state: The state reported by the backend.
+    :param task_info: The task result.
+    :return: The revised task state.
     """
     if task_state != 'SUCCESS' or not isinstance(task_info, dict):
         return task_state
@@ -70,65 +134,81 @@ def _derive_result_state(task_state, task_info):
     if not isinstance(answers, list) or len(answers) == 0:
         return task_state
 
-    llm_status = [row.get('llm_status') if isinstance(row, dict) else None for row in answers]
-    non_empty_count = sum(1 for value in llm_status if _is_non_empty(value))
-
-    if non_empty_count == len(llm_status):
-        return 'FAILURE'
-    if non_empty_count > 0:
-        return 'MIXED'
-
-    return task_state
+    return _aggregate([_answer_state(row) for row in answers])
 
 
-def _derive_entry(task):
+def _task_answers(task):
     """
-    Get the state and result of a single task of a batch.
+    The per-input answers of a finished task.
 
-    :param task: An AsyncResult
-    :return: A dict with the state and, if the task is finished, the result or an error message.
+    A task returns a dict with an 'answers' list, one entry per input.
+    A task that returns a single result dict directly (older parse tasks)
+    is treated as a list with a single answer.
+
+    :return: A list of answers, or None if the task is not finished or
+             did not return a usable result.
     """
     if not task.ready():
-        return {"state": "PENDING"}
+        return None
 
     info = task.info
     if isinstance(info, dict):
-        # An input with error or fatal entries counts as failed
-        return {"state": "FAILURE" if info.get('failed') else "SUCCESS", "result": info}
-
-    entry = {"state": "FAILURE"}
-    if isinstance(info, Exception):
-        entry["msg"] = str(info)
-    return entry
+        answers = info.get('answers')
+        if isinstance(answers, list):
+            return answers
+        return [info]
+    return None
 
 
-def _derive_batch_state(entries):
+def _task_error(task):
+    """The message of a crashed task, or None."""
+    if isinstance(task.info, Exception):
+        return str(task.info)
+    return None
+
+
+def _entries_for_task(task):
     """
-    Derive the overall state of a batch from the states of its entries.
+    The per-input entries of a single task of a group.
 
-    :param entries: A list of entries with a state
-    :return: PENDING while any entry is pending, then SUCCESS, MIXED or FAILURE
+    A finished task contributes one entry per answer. A pending task
+    contributes a single PENDING entry. A crashed task a FAILURE entry.
+
+    :return: A list of entries, each with a state and, when finished,
+             a result.
     """
-    states = [entry["state"] for entry in entries]
-    if "PENDING" in states:
-        return "PENDING"
+    if not task.ready():
+        return [{'state': 'PENDING'}]
 
-    failed = states.count("FAILURE")
-    if failed == 0:
-        return "SUCCESS"
-    if failed == len(states):
-        return "FAILURE"
-    return "MIXED"
+    answers = _task_answers(task)
+    if answers is None:
+        entry = {'state': 'FAILURE'}
+        msg = _task_error(task)
+        if msg is not None:
+            entry['msg'] = msg
+        return [entry]
+
+    return [{'state': _answer_state(answer), 'result': answer} for answer in answers]
+
+
+def _batch_entries(batch):
+    """Flatten a group of tasks into per-input entries, in input order."""
+    entries = []
+    for task in batch.results:
+        entries.extend(_entries_for_task(task))
+    return entries
 
 
 async def getBatchStatus(batch, wait=0):
     """
-    Get the status of a batch of tasks (a group), see submitParse().
+    Get the status of a batch of tasks (a group).
 
     :param batch: A GroupResult
-    :param wait: If the batch is pending, maximum waiting seconds before the function returns.
-    :return: A dict with the overall state and one entry per input in input order.
-             The entries of finished inputs are included while the batch is still pending.
+    :param wait: If the batch is pending, maximum waiting seconds before
+                 the function returns.
+    :return: A dict with the overall state and one entry per input in
+             input order. Finished entries are included while the batch
+             is still pending.
     """
     if wait > 0:
         start_time = asyncio.get_event_loop().time()
@@ -137,24 +217,33 @@ async def getBatchStatus(batch, wait=0):
                 break
             await asyncio.sleep(0.5)
 
-    entries = [_derive_entry(task) for task in batch.results]
+    entries = _batch_entries(batch)
+    states = [entry['state'] for entry in entries]
+    state = 'PENDING' if 'PENDING' in states else _aggregate(states)
+
     return {
-        "state": _derive_batch_state(entries),
-        "task_id": batch.id,
-        "result": entries
+        'state': state,
+        'task_id': batch.id,
+        'result': entries
     }
 
 
-async def getStatus(task_id, wait=0):
+async def getStatus(task_id, wait=0, fmt='batch'):
     """
     Get the task status.
 
     The id may identify a batch of tasks (a group) or a single task.
 
     :param task_id:
-    :param wait: If the task is pending, maximum waiting seconds before the function returns.
+    :param wait: If the task is pending, maximum waiting seconds before
+                 the function returns.
+    :param fmt: The result format. 'batch' (default) returns the raw task
+                result for a single task. 'entries' unrolls the answers of
+                a single task into one entry per input, matching the shape
+                of a batch result.
     :return:
     """
+    fmt = 'entries' if fmt == 'entries' else 'batch'
 
     # A group id queried as a single task would stay pending forever, so check for groups first
     batch = GroupResult.restore(task_id, app=celery)
@@ -173,21 +262,42 @@ async def getStatus(task_id, wait=0):
 
     taskState = _derive_result_state(task.state, task.info)
     response = {
-        "state": taskState,
-        "task_id": task.id
+        'state': taskState,
+        'task_id': task.id
     }
 
     if taskState in ('SUCCESS', 'FAILURE', 'MIXED'):
         if isinstance(task.info, Exception):
             response['msg'] = str(task.info)
+        elif isinstance(task.info, dict) and isinstance(task.info.get('answers'), list):
+            legacy = bool(task.info.get('legacy'))
+            if fmt == 'entries':
+                response['result'] = [
+                    {'state': _answer_state(answer),
+                     'result': _to_legacy_fields(answer) if legacy else answer}
+                    for answer in task.info['answers']
+                ]
+            elif legacy:
+                response['result'] = {
+                    'answers': [_to_legacy_fields(answer) for answer in task.info['answers']]
+                }
+            else:
+                response['result'] = task.info
         else:
             response['result'] = task.info
+
     return response
+
 
 class BaseTask(Task):
     # Request = MyRequest
     _wf = None
     _workflowClass = None
+
+    # How the input is split into tasks:
+    # None keeps the whole input in one task, 1 runs one task per input,
+    # any larger value chunks the input into groups of that size.
+    chunkSize = None
 
     # TODO: Do we need a custom prompt folder?
     promptFolder = os.getenv('PROMPT_FOLDER', '/app/coreresources/prompts')
@@ -205,6 +315,14 @@ class BaseTask(Task):
             }
             self._wf = self._workflowClass(settings)
         return self._wf
+
+    def validate(self, options):
+        """
+        Hook to validate a request before any task is started.
+
+        Raise InvalidRequest to reject the request with status 400.
+        """
+        pass
 
     def prepareSettings(self, payloadOptions):
         workflowSettings = {}
@@ -265,7 +383,7 @@ def summarize(self, data, options={}):
     result = result.replace({np.nan: None, np.inf: None, -np.inf: None})
     result = result.to_dict('records')
 
-    return {'answers':result}
+    return {'answers': result, 'legacy': True}
 
 
 class CodingTask(BaseTask):
@@ -288,7 +406,7 @@ def coding(self, data, options={}):
     result = result.replace({np.nan: None, np.inf: None, -np.inf: None})
     result = result.to_dict('records')
 
-    return {'answers':result}
+    return {'answers': result, 'legacy': True}
 
 class AnnotateTask(BaseTask):
     _workflowClass = AnnoWorkflow
@@ -308,7 +426,7 @@ def annotate(self, data, options={}):
     result = result.replace({np.nan: None, np.inf: None, -np.inf: None})
     result = result.to_dict('records')
 
-    return {'answers':result}
+    return {'answers': result, 'legacy': True}
 
 
 class TripleTask(BaseTask):
@@ -318,62 +436,73 @@ class TripleTask(BaseTask):
 def triples(self, data, options={}):
     workflowSettings = self.prepareSettings(options)
     result = self.wf.dataToData(data, workflowSettings)
-    triples = self.wf.parseTriples(result.llm_result)
+    triples = self.wf.parseTriples(result.db_result)
 
     return {'answers': triples}
 
 
-class InvalidRequest(ValueError):
-    """
-    The task request is invalid and the client has to correct it.
-    """
-
-
 class ParseTask(BaseTask):
     _workflowClass = ParseWorkflow
+    chunkSize = 1
 
     def prepareSettings(self, payloadOptions):
         return {
-            'rules': payloadOptions.get('rules')
+            'model': payloadOptions.get('model')
         }
 
-@celery.task(bind=True, base=ParseTask)
-def parse(self, text, options={}):
-    """
-    Parse a single text.
+    def validate(self, options):
+        try:
+            model = ParseWorkflow.parserSettings(options)
+        except ValueError as error:
+            raise InvalidRequest(str(error)) from error
 
-    :param text: The text to parse
-    :param options: rules containing formalism and dialect
-    :return: A dict with the keys xml, errors and failed
+        if not ParseWorkflow.hasModel(model):
+            raise InvalidRequest(f"No parser for model '{model}'")
+
+@celery.task(bind=True, base=ParseTask)
+def parse(self, data, options={}):
+    """
+    Parse the input texts.
+
+    :param data: A text or a list of texts.
+    :param options: The parser model, for example 'dio'.
+    :return: A dict with an 'answers' list. Each answer has the keys
+             db_result, db_status and errors.
     """
     workflowSettings = self.prepareSettings(options)
-    return self.wf.dataToData([text], workflowSettings)[0]
+    results = self.wf.dataToData(data, workflowSettings)
+
+    return {'answers': results}
 
 
-def submitParse(inputs, options):
+def submit(task, inputs, options):
     """
-    Start one parse task per input, bundled as a group.
-    The group is saved so that it can be restored by its id.
+    Start a task for the given inputs.
 
-    :param inputs: A string or a list of strings
-    :param options: rules containing formalism and dialect
-    :return: The group result. Its id identifies the whole batch.
-    :raises InvalidRequest: If an option is missing, or no parser exists for formalism and dialect
+    The input is split into chunks when the task's chunkSize is set.
+    A chunkSize of None keeps the whole input in one task, 1 runs one
+    task per input, and any larger value chunks the input. The chunk
+    tasks are bundled as a group and saved, so the group can be restored
+    by its id.
+
+    :param task: A celery task (worker.summarize, worker.parse, ...).
+    :param inputs: A string or a list of strings.
+    :param options: The task options.
+    :return: An AsyncResult for a single task, or a GroupResult when
+             split. Its id identifies the whole batch.
+    :raises InvalidRequest: If the request is invalid.
     """
     inputs = [inputs] if isinstance(inputs, str) else inputs
     if len(inputs) == 0:
         raise InvalidRequest("No input")
 
-    try:
-        parserOptions = ParseWorkflow.parserSettings(options)
-    except ValueError as error:
-        raise InvalidRequest(str(error)) from error
+    task.validate(options)
 
-    formalism, dialect = parserOptions['formalism'], parserOptions['dialect']
-    if not has_parser(formalism, dialect):
-        raise InvalidRequest(f"No parser for formalism '{formalism}' and dialect '{dialect}'")
+    chunkSize = task.chunkSize
+    if chunkSize is None:
+        return task.delay(inputs, options)
 
-    taskOptions = {'rules': options['rules']}
-    batch = group(parse.s(text, taskOptions) for text in inputs).apply_async()
+    chunks = [inputs[i:i + chunkSize] for i in range(0, len(inputs), chunkSize)]
+    batch = group(task.s(chunk, options) for chunk in chunks).apply_async()
     batch.save()
     return batch

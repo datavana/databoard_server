@@ -16,7 +16,7 @@ def test_known_task_type_is_still_accepted(client, monkeypatch):
     class FakeTask:
         id = 'fake-id'
 
-    async def fakeStatus(taskId, wait=0):
+    async def fakeStatus(taskId, wait=0, fmt='batch'):
         return {'state': 'PENDING', 'task_id': taskId}
 
     for name in ('summarize', 'coding', 'annotate', 'triples'):

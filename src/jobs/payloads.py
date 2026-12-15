@@ -5,3 +5,4 @@ class TaskInput(BaseModel):
     task: str = "summarize"
     input: Union[str, List[str]] = "How is it going?"
     options: Dict = {}
+    format: str = "batch"
