@@ -21,7 +21,7 @@ def _makeClient(eager):
         task_always_eager=eager,
         task_store_eager_result=True,
     )
-    testUser = users.User(username='tester', password='x', disabled=False)
+    testUser = users.User(username='tester', password='x', disabled=False, usertype='admin')
     appModule.app.dependency_overrides[appModule.get_current_user] = lambda: testUser
     appModule.app.dependency_overrides[appModule.enforce_user_rate_limit] = lambda: None
 

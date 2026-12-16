@@ -1,6 +1,6 @@
 import json
 import os
-from typing import Dict, Union
+from typing import Dict, List, Union
 from datetime import datetime, timedelta, timezone
 from pydantic import BaseModel, Field
 import jwt
@@ -139,7 +139,8 @@ class Accounts:
     # --------- Public-facing methods ---------
     def addUser(self, username: str, password: str, email: str = None,
                 fullname: str = None, usertype: str = "human", tokenExpires: bool = True,
-                rateLimit: Dict[str, Dict[str, int]] = None) -> "PublicUser":
+                rateLimit: Dict[str, Dict[str, int]] = None,
+                scopes: List[str] = None) -> "PublicUser":
         if username in self.accounts:
             raise HTTPException(status_code=400, detail="User already exists")
 
@@ -156,10 +157,26 @@ class Accounts:
             "password": hashed_password,
             "tokenVersion": 1,
             "tokenExpires": tokenExpires,
-            "rateLimit": rateLimit or {}
+            "rateLimit": rateLimit or {},
+            "scopes": scopes
         }
         self.saveUsers()
         return PublicUser(**self.accounts[username])  # Return safe version
+
+    def setScopes(self, username: str, scopes: List[str] = None) -> "PublicUser":
+        """
+        Grant or restrict the tasks a user may access.
+
+        :param username: The user to update.
+        :param scopes: A list of task names and 'upload', or None for no access.
+        :return: The updated public user.
+        """
+        if username not in self.accounts:
+            raise HTTPException(status_code=404, detail="User not found")
+
+        self.accounts[username]["scopes"] = scopes
+        self.saveUsers()
+        return PublicUser(**self.accounts[username])
 
     def disableUser(self, username: str) -> "PublicUser":
         if username not in self.accounts:
@@ -191,6 +208,22 @@ class User(BaseModel):
     tokenVersion: Union[int, None] = None
     tokenExpires: bool = True
     rateLimit: Dict[str, Dict[str, int]] = Field(default_factory=dict)
+    scopes: Union[List[str], None] = None
+
+    def canAccess(self, resource: str) -> bool:
+        """
+        Check whether the user may access a task or the upload endpoint.
+
+        Admins can access everything. Other users can only access the resources
+        listed in their scopes; without scopes they have no access.
+
+        :param resource: A task name or 'upload'.
+        :return: True or False
+        """
+        if self.usertype == 'admin':
+            return True
+        return resource in (self.scopes or [])
+
 
 class PublicUser(BaseModel):
     username: str
@@ -201,6 +234,7 @@ class PublicUser(BaseModel):
     tokenVersion: Union[int, None] = None
     tokenExpires: bool = True
     rateLimit: Dict[str, Dict[str, int]] = Field(default_factory=dict)
+    scopes: Union[List[str], None] = None
 
 class Token(BaseModel):
     access_token: str

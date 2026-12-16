@@ -12,6 +12,8 @@ from databoard_core.flows import SummaryWorkflow
 from databoard_core.flows import AnnoWorkflow
 from databoard_core.flows import TripleWorkflow
 from databoard_core.flows import ParseWorkflow
+from databoard_core.flows import ImageWorkflow
+from .files import resolveReference
 
 # Remove data from log
 trace.LOG_SUCCESS = """\
@@ -467,10 +469,55 @@ def parse(self, data, options={}):
     :param data: A text or a list of texts.
     :param options: The parser model, for example 'dio'.
     :return: A dict with an 'answers' list. Each answer has the keys
-             db_result, db_status and errors.
+             db_result and db_status.
     """
     workflowSettings = self.prepareSettings(options)
     results = self.wf.dataToData(data, workflowSettings)
+
+    return {'answers': results}
+
+
+class DetectTask(BaseTask):
+    _workflowClass = ImageWorkflow
+    chunkSize = 1
+    materializeImages = True
+
+    def prepareSettings(self, payloadOptions):
+        return {
+            'model': payloadOptions.get('model')
+        }
+
+    def validate(self, options):
+        try:
+            model = ImageWorkflow.modelSettings(options)
+        except ValueError as error:
+            raise InvalidRequest(str(error)) from error
+
+        if not ImageWorkflow.hasModel(model):
+            raise InvalidRequest(f"No model '{model}'")
+
+    def imagePath(self, reference):
+        """Resolve a file: reference to its path in the input data folder."""
+        try:
+            return resolveReference(reference)
+        except ValueError as error:
+            raise InvalidRequest(str(error)) from error
+
+
+@celery.task(bind=True, base=DetectTask)
+def detect(self, data, options={}):
+    """
+    Detect shapes in images.
+
+    :param data: A filename or a list of filenames in the input data folder.
+    :param options: The model name, for example 'lucia_yolo26s_lines'.
+    :return: A dict with an 'answers' list. Each answer has the keys
+             db_result (a JSON string of the detected shapes) and db_status.
+    """
+    workflowSettings = self.prepareSettings(options)
+    names = [data] if isinstance(data, str) else data
+    images = [self.imagePath(name) for name in names]
+    results = self.wf.dataToData(images, workflowSettings)
 
     return {'answers': results}
 
