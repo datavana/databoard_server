@@ -268,8 +268,9 @@ async def task_add(
 
     If you want to use a custom external LLM server such as Blabador,
     pass server URL and access token in the options. All OpenAI compatible servers are supported.
-    The access token is temporarily stored in the queue broker until a job is picked up by the workers,
-    but it is not persisted on the server.
+    The access token travels with the task through the queue broker to the worker and is only
+    held in the worker's memory for the duration of the task. It is not written to disk and is
+    overwritten when the next task with different server options is processed.
     Furthermore, also make sure to pass a valid model name that is supported by the LLM server.
 
     Example:
