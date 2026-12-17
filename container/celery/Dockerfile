@@ -25,6 +25,12 @@ COPY ./databoard_server/src /app/src/
 FROM python:3.9-slim
 WORKDIR /app
 
+# System libraries for onnxruntime (OpenMP) and OpenCV
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    libgomp1 \
+    libglib2.0-0 \
+    && rm -rf /var/lib/apt/lists/*
+
 COPY --from=build /app /app
 
 # Set the PATH to use the virtual environment
