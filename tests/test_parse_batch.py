@@ -49,16 +49,15 @@ def test_batch_id_can_be_queried(client):
     assert response.json()['task_id'] == batchId
 
 
-# The result is a list in input order with a state and the parse result per entry, so clients match results to inputs by position.
+# The result is a list in input order, so clients match results to inputs by position.
 def test_result_is_a_list_in_input_order(client):
     batchId = submit(client, ['first', 'second', 'third'])
 
-    entries = client.get(f'/tasks/run/{batchId}').json()['result']
+    answers = client.get(f'/tasks/run/{batchId}').json()['result']['answers']
 
-    assert [e['result']['db_result'] for e in entries] == [
+    assert [a['db_result'] for a in answers] == [
         '<stub>first</stub>', '<stub>second</stub>', '<stub>third</stub>'
     ]
-    assert all(e['state'] == 'SUCCESS' for e in entries)
 
 
 # While some inputs are pending, finished entries are already included, so clients can follow the progress of a large batch.
@@ -66,7 +65,7 @@ def test_finished_entries_are_included_while_the_batch_is_pending(pendingClient)
     batchId = submit(pendingClient, ['a', 'b', 'c'])
     finishTask(batchId, 1, {'db_result': '<done/>', 'db_status': None})
 
-    response = pendingClient.get(f'/tasks/run/{batchId}')
+    response = pendingClient.get(f'/tasks/run/{batchId}?format=entries')
 
     assert response.status_code == 202
     assert response.headers['Location'] == f'/tasks/run/{batchId}'
@@ -89,7 +88,7 @@ def test_warnings_do_not_fail_the_batch(client):
     body = client.get(f'/tasks/run/{submit(client, ["ok", "warn"])}').json()
 
     assert body['state'] == 'SUCCESS'
-    assert body['result'][1]['result']['db_status'] is None
+    assert body['result']['answers'][1]['db_status'] is None
 
 
 # Some failed inputs make the batch MIXED and answer 200, because it still contains usable results.
@@ -99,8 +98,8 @@ def test_some_failed_inputs_make_the_batch_mixed(client):
     assert response.status_code == 200
     body = response.json()
     assert body['state'] == 'MIXED'
-    assert [e['state'] for e in body['result']] == ['SUCCESS', 'FAILURE', 'SUCCESS']
-    assert body['result'][1]['result']['db_result'] == '<stub>bad</stub>'
+    assert body['result']['answers'][1]['db_result'] == '<stub>bad</stub>'
+    assert body['result']['answers'][1]['db_status'] is not None
 
 
 # All failed inputs make the batch FAILURE, consistent with the LLM tasks.
@@ -113,7 +112,7 @@ def test_all_failed_inputs_make_the_batch_failure(client):
 
 # A task that crashes fails only its own entry, so one broken input does not hide the others.
 def test_crashed_task_fails_only_its_entry(client):
-    body = client.get(f'/tasks/run/{submit(client, ["ok", "boom"])}').json()
+    body = client.get(f'/tasks/run/{submit(client, ["ok", "boom"])}?format=entries').json()
 
     assert body['state'] == 'MIXED'
     assert body['result'][0]['state'] == 'SUCCESS'
@@ -126,7 +125,7 @@ def test_post_returns_finished_results_when_tasks_are_done(client):
     response = client.post('/tasks/run', json={'task': 'parse', 'input': ['a'], 'options': OPTIONS})
 
     assert response.status_code == 200
-    assert response.json()['result'][0]['result']['db_result'] == '<stub>a</stub>'
+    assert response.json()['result']['answers'][0]['db_result'] == '<stub>a</stub>'
 
 
 # Querying a single task id is unchanged: the result is the task result, not a list.
@@ -175,7 +174,7 @@ def test_parse_answers_keep_db_field_names(client):
 
     body = client.get(f'/tasks/run/{batchId}').json()
 
-    assert set(body['result'][0]['result'].keys()) == {'db_result', 'db_status'}
+    assert set(body['result']['answers'][0].keys()) == {'db_result', 'db_status'}
 
 
 # The 'entries' format unrolls the answers of a single task into one entry per input.
@@ -195,9 +194,11 @@ def test_entries_format_unrolls_a_single_task(client):
     assert [e['state'] for e in body['result']] == ['SUCCESS', 'FAILURE']
 
 
-# The 'entries' format is the same shape as 'batch' for a batch of tasks.
-def test_entries_format_matches_batch_for_a_batch(client):
+# The 'batch' format returns the answers for a batch of tasks, matching the single task shape.
+def test_batch_format_returns_answers_for_a_batch(client):
     batchId = submit(client, ['a', 'b'])
 
-    assert client.get(f'/tasks/run/{batchId}?format=entries').json() == \
-        client.get(f'/tasks/run/{batchId}').json()
+    body = client.get(f'/tasks/run/{batchId}').json()
+
+    assert body['state'] == 'SUCCESS'
+    assert [a['db_result'] for a in body['result']['answers']] == ['<stub>a</stub>', '<stub>b</stub>']

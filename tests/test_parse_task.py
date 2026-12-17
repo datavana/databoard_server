@@ -60,7 +60,7 @@ def test_single_string_runs_as_group_of_one(client):
     response = postParse(client, 'only')
 
     assert response.status_code == 200
-    assert len(response.json()['result']) == 1
+    assert len(response.json()['result']['answers']) == 1
     batch = restoreBatch(response.json()['task_id'])
     assert len(batch.results) == 1
     assert batch.results[0].get()['answers'][0]['db_result'] == '<stub>only</stub>'
@@ -79,7 +79,7 @@ def test_model_selects_parser_and_reaches_task(client, monkeypatch):
 
     assert response.status_code == 200
     assert response.json()['state'] == 'SUCCESS'
-    assert response.json()['result'][0]['result']['db_result'] == '<stub>a</stub>'
+    assert response.json()['result']['answers'][0]['db_result'] == '<stub>a</stub>'
     assert received == ['dio']
 
 
@@ -92,7 +92,7 @@ def test_real_parser_accepts_model(client, monkeypatch):
     response = postParse(client, ['<sco><sec><par><lno>Anno domini</lno></par></sec></sco>'], {'model': 'dio'})
 
     assert response.status_code == 200
-    result = response.json()['result'][0]['result']
+    result = response.json()['result']['answers'][0]
     assert set(result) == {'db_result', 'db_status'}
     assert result['db_status'] is None
 

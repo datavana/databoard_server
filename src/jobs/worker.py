@@ -201,16 +201,18 @@ def _batch_entries(batch):
     return entries
 
 
-async def getBatchStatus(batch, wait=0):
+async def getBatchStatus(batch, wait=0, fmt='batch'):
     """
     Get the status of a batch of tasks (a group).
 
     :param batch: A GroupResult
     :param wait: If the batch is pending, maximum waiting seconds before
                  the function returns.
-    :return: A dict with the overall state and one entry per input in
-             input order. Finished entries are included while the batch
-             is still pending.
+    :param fmt: The result format. 'batch' (default) returns the answers as a
+                dict with an 'answers' key, one result per input. 'entries'
+                returns one entry per input with its own state, including the
+                entries already finished while the batch is still pending.
+    :return: A dict with the overall state and the result.
     """
     if wait > 0:
         start_time = asyncio.get_event_loop().time()
@@ -223,11 +225,17 @@ async def getBatchStatus(batch, wait=0):
     states = [entry['state'] for entry in entries]
     state = 'PENDING' if 'PENDING' in states else _aggregate(states)
 
-    return {
+    response = {
         'state': state,
-        'task_id': batch.id,
-        'result': entries
+        'task_id': batch.id
     }
+
+    if fmt == 'entries':
+        response['result'] = entries
+    elif state != 'PENDING':
+        response['result'] = {'answers': [entry.get('result') for entry in entries]}
+
+    return response
 
 
 async def getStatus(task_id, wait=0, fmt='batch'):
@@ -239,18 +247,18 @@ async def getStatus(task_id, wait=0, fmt='batch'):
     :param task_id:
     :param wait: If the task is pending, maximum waiting seconds before
                  the function returns.
-    :param fmt: The result format. 'batch' (default) returns the raw task
-                result for a single task. 'entries' unrolls the answers of
-                a single task into one entry per input, matching the shape
-                of a batch result.
+    :param fmt: The result format. 'batch' (default) returns the answers under
+                an 'answers' key. 'entries' returns one entry per input with
+                its own state.
     :return:
     """
     fmt = 'entries' if fmt == 'entries' else 'batch'
 
-    # A group id queried as a single task would stay pending forever, so check for groups first
+    # A group id queried as a single task would stay pending forever,
+    # so check for groups first
     batch = GroupResult.restore(task_id, app=celery)
     if batch is not None:
-        return await getBatchStatus(batch, wait)
+        return await getBatchStatus(batch, wait, fmt)
 
     task = AsyncResult(task_id, app=celery)
 

@@ -315,19 +315,14 @@ async def task_add(
 
     The format key (also available as the `format` query parameter on the status
     endpoint) selects the shape of the result:
-    - 'batch' (default): A single task returns its result as is, a batch of tasks
-      returns one entry per input.
-    - 'entries': A single task is unrolled into one entry per input, so the result
-      always has the same shape as a batch of tasks.
+    - 'batch' (default): The answers are returned under an 'answers' key, one
+      result per input, for both single tasks and batches of tasks.
+    - 'entries': One entry per input with its own state, including the entries
+      already finished while the batch is still pending.
 
-    In entries mode, the input is split into one task per text. The response identifies the whole batch
-    with a single id, as for all other tasks. When getting the task status, the result
-    is a list with one entry per input in input order, including the entries that are
-    already finished while the batch is still pending. Each entry has its own state,
-    an input with parse errors has the state FAILURE. The overall state is PENDING while
-    any input is pending, then SUCCESS, MIXED (some inputs failed) or FAILURE (all inputs failed).
-
-
+    The parse and detect tasks split the input into one task per input. The
+    overall state is PENDING while any input is pending, then SUCCESS,
+    MIXED (some inputs failed) or FAILURE (all inputs failed).
 
     :param user:
     :param request:
