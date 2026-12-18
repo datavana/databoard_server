@@ -36,5 +36,6 @@ COPY --from=build /app /app
 # Set the PATH to use the virtual environment
 ENV PATH="/app/venv/bin:$PATH"
 
-# Run the Celery worker
-CMD ["celery", "-A", "src.jobs.worker.celery", "worker", "-l", "info"]
+# Run a worker for one lane. The lane is passed via DATABOARD_WORKER_LANE
+# (defaults to 'common'); on Kubernetes, spawn one pod per lane.
+CMD ["sh", "-c", "celery -A src.jobs.worker.celery worker -l info -Q ${DATABOARD_WORKER_LANE:-common}"]

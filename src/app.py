@@ -348,7 +348,7 @@ async def task_add(
             except ValueError as error:
                 raise worker.InvalidRequest(str(error)) from error
 
-        submitted = worker.submit(task, payload.input, payload.options)
+        submitted = worker.submit(task, payload.input, payload.options, tier=user.tier)
         result = await worker.getStatus(submitted.id, wait, fmt=payload.format)
         return results.to_response(result, submitted.id)
 
@@ -472,7 +472,8 @@ async def users_add(
     usertype: str = Body("human"),
     tokenExpires: bool = Body(True),
     rateLimit: Optional[Dict[str, Dict[str, int]]] = Body(None),
-    scopes: Optional[List[str]] = Body(None)
+    scopes: Optional[List[str]] = Body(None),
+    tier: str = Body("common")
 ):
     """
     Add a user (admin permissions required).
@@ -486,6 +487,7 @@ async def users_add(
     :param tokenExpires:
     :param scopes: The task names and 'upload' the user may access,
                    or None for no access.
+    :param tier: The queue tier, 'common' or 'priority'.
     :return:
     """
     return accounts.addUser(
@@ -496,8 +498,26 @@ async def users_add(
         usertype=usertype,
         tokenExpires=tokenExpires,
         rateLimit=rateLimit,
-        scopes=scopes
+        scopes=scopes,
+        tier=tier
     )
+
+
+@app.patch("/users/tier/{username}", response_model=users.PublicUser)
+async def users_patch_tier(
+    username: str,
+    _rate_limit: Annotated[None, Depends(enforce_user_rate_limit)],
+    admin: Annotated[users.User, Depends(require_admin)],
+    tier: str = Body(...)
+):
+    """
+    Set the queue tier of a user (admin permissions required).
+
+    :param username:
+    :param tier: The queue tier, 'common' or 'priority'.
+    :return:
+    """
+    return accounts.setTier(username, tier)
 
 
 @app.patch("/users/scopes/{username}", response_model=users.PublicUser)

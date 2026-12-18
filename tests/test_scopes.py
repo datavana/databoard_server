@@ -10,6 +10,11 @@ def _overrideUser(**kwargs):
 
 # --- canAccess ---
 
+def test_user_tier_defaults_to_common():
+    user = users.User(username='u', password='x')
+    assert user.tier == 'common'
+
+
 def test_admin_can_access_everything():
     user = users.User(username='a', password='x', usertype='admin', scopes=[])
     assert user.canAccess('detect') is True

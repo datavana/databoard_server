@@ -6,6 +6,7 @@ import numpy as np
 from celery import Celery, Task, group
 from celery.result import AsyncResult, GroupResult
 from celery.app import trace
+from kombu import Queue
 
 from databoard_core.flows import CodingWorkflow
 from databoard_core.flows import SummaryWorkflow
@@ -30,6 +31,19 @@ celery = Celery(
     broker=brokerUrl,
     backend='file://' + jobsFolder
 )
+
+# Two lanes: a 'common' queue for regular work and a 'priority' queue with
+# message priorities for priority users and borrowed single cases. Each worker
+# consumes one lane, selected with the DATABOARD_WORKER_LANE env var (see the
+# Dockerfile); on Kubernetes, spawn one pod per lane.
+celery.conf.task_queues = (
+    Queue('common', routing_key='common'),
+    Queue('priority', routing_key='priority', queue_arguments={'x-max-priority': 10}),
+)
+celery.conf.task_default_queue = 'common'
+celery.conf.task_default_priority = 0
+celery.conf.task_acks_late = True
+celery.conf.worker_prefetch_multiplier = 1
 
 
 class InvalidRequest(ValueError):
@@ -530,7 +544,7 @@ def detect(self, data, options={}):
     return {'answers': results}
 
 
-def submit(task, inputs, options):
+def submit(task, inputs, options, tier='common'):
     """
     Start a task for the given inputs.
 
@@ -540,9 +554,16 @@ def submit(task, inputs, options):
     tasks are bundled as a group and saved, so the group can be restored
     by its id.
 
+    Tasks are routed to a lane based on the user's tier. Priority users
+    always use the 'priority' queue. Other users use the 'common' queue,
+    except for single cases, which may borrow the idle 'priority' lane.
+    Within the priority lane, priority tasks (message priority 10) are
+    delivered before borrowed single cases (priority 0).
+
     :param task: A celery task (worker.summarize, worker.parse, ...).
     :param inputs: A string or a list of strings.
     :param options: The task options.
+    :param tier: The user's tier, 'common' or 'priority'.
     :return: An AsyncResult for a single task, or a GroupResult when
              split. Its id identifies the whole batch.
     :raises InvalidRequest: If the request is invalid.
@@ -553,11 +574,19 @@ def submit(task, inputs, options):
 
     task.validate(options)
 
+    single = len(inputs) == 1
+    if tier == 'priority':
+        queue, priority = 'priority', 10
+    elif single:
+        queue, priority = 'priority', 0
+    else:
+        queue, priority = 'common', 0
+
     chunkSize = task.chunkSize
     if chunkSize is None:
-        return task.delay(inputs, options)
+        return task.apply_async(args=(inputs, options), queue=queue, priority=priority)
 
     chunks = [inputs[i:i + chunkSize] for i in range(0, len(inputs), chunkSize)]
-    batch = group(task.s(chunk, options) for chunk in chunks).apply_async()
+    batch = group(task.s(chunk, options) for chunk in chunks).apply_async(queue=queue, priority=priority)
     batch.save()
     return batch

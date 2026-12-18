@@ -9,6 +9,9 @@ from jwt.exceptions import InvalidTokenError
 from passlib.context import CryptContext
 from fastapi import HTTPException, status
 
+# The queue tiers a user's tasks are routed to.
+TIERS = ('common', 'priority')
+
 class Accounts:
     def __init__(self, userFile = None):
 
@@ -140,12 +143,16 @@ class Accounts:
     def addUser(self, username: str, password: str, email: str = None,
                 fullname: str = None, usertype: str = "human", tokenExpires: bool = True,
                 rateLimit: Dict[str, Dict[str, int]] = None,
-                scopes: List[str] = None) -> "PublicUser":
+                scopes: List[str] = None,
+                tier: str = "common") -> "PublicUser":
         if username in self.accounts:
             raise HTTPException(status_code=400, detail="User already exists")
 
         if usertype not in ["bot", "admin", "human"]:
             raise HTTPException(status_code=400, detail="Invalid usertype")
+
+        if tier not in TIERS:
+            raise HTTPException(status_code=400, detail="Invalid tier")
 
         hashed_password = self.hashPassword(password)
         self.accounts[username] = {
@@ -158,7 +165,8 @@ class Accounts:
             "tokenVersion": 1,
             "tokenExpires": tokenExpires,
             "rateLimit": rateLimit or {},
-            "scopes": scopes
+            "scopes": scopes,
+            "tier": tier
         }
         self.saveUsers()
         return PublicUser(**self.accounts[username])  # Return safe version
@@ -175,6 +183,24 @@ class Accounts:
             raise HTTPException(status_code=404, detail="User not found")
 
         self.accounts[username]["scopes"] = scopes
+        self.saveUsers()
+        return PublicUser(**self.accounts[username])
+
+    def setTier(self, username: str, tier: str) -> "PublicUser":
+        """
+        Set the queue tier of a user ('common' or 'priority').
+
+        :param username: The user to update.
+        :param tier: The tier to assign.
+        :return: The updated public user.
+        """
+        if username not in self.accounts:
+            raise HTTPException(status_code=404, detail="User not found")
+
+        if tier not in TIERS:
+            raise HTTPException(status_code=400, detail="Invalid tier")
+
+        self.accounts[username]["tier"] = tier
         self.saveUsers()
         return PublicUser(**self.accounts[username])
 
@@ -209,6 +235,7 @@ class User(BaseModel):
     tokenExpires: bool = True
     rateLimit: Dict[str, Dict[str, int]] = Field(default_factory=dict)
     scopes: Union[List[str], None] = None
+    tier: str = 'common'
 
     def canAccess(self, resource: str) -> bool:
         """
@@ -235,6 +262,7 @@ class PublicUser(BaseModel):
     tokenExpires: bool = True
     rateLimit: Dict[str, Dict[str, int]] = Field(default_factory=dict)
     scopes: Union[List[str], None] = None
+    tier: str = 'common'
 
 class Token(BaseModel):
     access_token: str

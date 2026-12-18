@@ -167,7 +167,7 @@ def test_llm_tasks_are_unchanged(client, monkeypatch):
     async def fakeStatus(taskId, wait=0, fmt='batch'):
         return {'state': 'PENDING', 'task_id': taskId}
 
-    monkeypatch.setattr(worker.summarize, 'delay', lambda data, options: calls.append((data, options)) or FakeTask())
+    monkeypatch.setattr(worker.summarize, 'apply_async', lambda args, **kw: calls.append(args) or FakeTask())
     monkeypatch.setattr(worker, 'getStatus', fakeStatus)
 
     response = client.post('/tasks/run', json={'task': 'summarize', 'input': ['text'], 'options': {'x': 1}})

@@ -71,7 +71,7 @@ def test_detect_materializes_inline_images(client, monkeypatch, tmp_path):
     async def fakeStatus(taskId, wait=0, fmt='batch'):
         return {'state': 'PENDING', 'task_id': taskId}
 
-    monkeypatch.setattr(worker, 'submit', lambda task, inputs, options: captured.update(inputs=inputs) or FakeTask())
+    monkeypatch.setattr(worker, 'submit', lambda task, inputs, options, tier='common': captured.update(inputs=inputs) or FakeTask())
     monkeypatch.setattr(worker, 'getStatus', fakeStatus)
 
     encoded = base64.b64encode(b'fake-image-bytes').decode()
@@ -97,7 +97,7 @@ def test_detect_passes_references_through(client, monkeypatch):
     async def fakeStatus(taskId, wait=0, fmt='batch'):
         return {'state': 'PENDING', 'task_id': taskId}
 
-    monkeypatch.setattr(worker, 'submit', lambda task, inputs, options: captured.update(inputs=inputs) or FakeTask())
+    monkeypatch.setattr(worker, 'submit', lambda task, inputs, options, tier='common': captured.update(inputs=inputs) or FakeTask())
     monkeypatch.setattr(worker, 'getStatus', fakeStatus)
 
     client.post('/tasks/run', json={
