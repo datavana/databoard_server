@@ -6,7 +6,7 @@ from src.jobs import worker
 
 # The detect task defaults to the 'lucia' model.
 def test_detect_default_model_is_lucia():
-    assert ImageWorkflow.modelSettings({}) == 'lucia'
+    assert ImageWorkflow.getModel({}) == 'lucia'
 
 
 # A model without a file is rejected with 400 before any task is started.

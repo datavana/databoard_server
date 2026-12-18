@@ -476,7 +476,7 @@ class ParseTask(BaseTask):
 
     def validate(self, options):
         try:
-            model = ParseWorkflow.parserSettings(options)
+            model = ParseWorkflow.getModel(options)
         except ValueError as error:
             raise InvalidRequest(str(error)) from error
 
@@ -511,7 +511,7 @@ class DetectTask(BaseTask):
 
     def validate(self, options):
         try:
-            model = ImageWorkflow.modelSettings(options)
+            model = ImageWorkflow.getModel(options)
         except ValueError as error:
             raise InvalidRequest(str(error)) from error
 
