@@ -272,6 +272,8 @@ async def task_add(
                 excluded when the polygon is traced (default 0.5).
     - simplify: How much the polygon outline is simplified, as a fraction of its
                 perimeter (default 0.005; 0 disables simplification).
+    - rectify: How strongly to straighten the short ends of line polygons, as
+               a fraction of full rectification (default 1.0; 0 disables it).
     The input are file references as returned by the /upload endpoint (for example
     "file:batch/uuid.jpg"), inline images as data URIs (for example
     "data:image/jpeg;base64,..."), or http(s) URLs (for example

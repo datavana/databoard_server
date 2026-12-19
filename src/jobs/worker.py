@@ -531,6 +531,7 @@ class DetectTask(BaseTask):
             'iou': payloadOptions.get('iou'),
             'maskConf': payloadOptions.get('maskConf'),
             'simplify': payloadOptions.get('simplify'),
+            'rectify': payloadOptions.get('rectify'),
         }
 
     def validate(self, options):
