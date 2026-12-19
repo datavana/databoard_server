@@ -40,6 +40,10 @@ def isDataUri(item):
     return isinstance(item, str) and item.startswith('data:')
 
 
+def isUrl(item):
+    return isinstance(item, str) and (item.startswith('http://') or item.startswith('https://'))
+
+
 def resolveReference(reference):
     """
     Resolve a file: reference to its path in the input folder.
@@ -75,6 +79,27 @@ def _saveDataUri(dataUri, folder):
     return name
 
 
+def downloadImage(url, folder):
+    """Download a URL and store it in the folder, returning the file name."""
+    import urllib.request
+    from urllib.parse import urlparse
+
+    ext = os.path.splitext(urlparse(url).path)[1].lower() or '.jpg'
+    if ext not in ('.jpg', '.jpeg', '.png', '.tiff', '.tif', '.gif', '.webp', '.bmp'):
+        ext = '.jpg'
+
+    name = f'{uuid.uuid4().hex}{ext}'
+    try:
+        with urllib.request.urlopen(url, timeout=30) as response:
+            data = response.read()
+    except Exception as error:
+        raise ValueError(f"Cannot download image '{url}': {error}") from error
+
+    with open(os.path.join(folder, name), 'wb') as handle:
+        handle.write(data)
+    return name
+
+
 async def saveUploads(files):
     """
     Store uploaded files in a fresh per-operation folder.
@@ -98,20 +123,21 @@ async def saveUploads(files):
 
 def materializeImages(items):
     """
-    Replace inline images (data URIs) with file: references, storing the images
-    in the input folder. file: references pass through unchanged.
+    Replace inline images (data URIs) and URLs with file: references, storing
+    the images in the input folder. file: references pass through unchanged.
 
-    :param items: A string or a list of data URIs and file: references.
+    :param items: A string or a list of data URIs, URLs and file: references.
     :return: A list of file: references.
-    :raises ValueError: If an item is neither a data URI nor a file: reference.
+    :raises ValueError: If an item is neither a data URI, a URL nor a file:
+        reference, or a URL cannot be downloaded.
     """
     items = [items] if isinstance(items, str) else items
 
     for item in items:
-        if not isDataUri(item) and fromReference(item) is None:
+        if not (isDataUri(item) or isUrl(item)) and fromReference(item) is None:
             raise ValueError(f"Invalid file reference '{item}'")
 
-    if not any(isDataUri(item) for item in items):
+    if not any(isDataUri(item) or isUrl(item) for item in items):
         return items
 
     batch = uuid.uuid4().hex
@@ -122,6 +148,9 @@ def materializeImages(items):
     for item in items:
         if isDataUri(item):
             name = _saveDataUri(item, folder)
+            result.append(toReference(f'{batch}/{name}'))
+        elif isUrl(item):
+            name = downloadImage(item, folder)
             result.append(toReference(f'{batch}/{name}'))
         else:
             result.append(item)
