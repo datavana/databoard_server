@@ -38,6 +38,9 @@ services:
         - RABBITMQ_PORT=5672
         - DATABOARD_GPT_SERVER=${DATABOARD_GPT_SERVER}
         - DATABOARD_GPT_ACCESSTOKEN=${DATABOARD_GPT_ACCESSTOKEN}
+        # Consume both lanes so single-input tasks (routed to 'priority')
+        # are picked up too, not just multi-input tasks on 'common'.
+        - DATABOARD_WORKER_LANE=common,priority
       volumes:
         - "./src:/app/src/"
         - "./data:/app/data/"

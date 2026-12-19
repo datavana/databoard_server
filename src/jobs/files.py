@@ -9,21 +9,6 @@ import base64
 import os
 import uuid
 
-
-# The 'file:' prefix marks a reference to a file in the input data folder,
-# analogous to the 'data:' prefix for inline base64 data.
-FILE_PREFIX = 'file:'
-
-IMAGE_EXTENSIONS = {
-    'image/jpeg': '.jpg',
-    'image/png': '.png',
-    'image/tiff': '.tiff',
-    'image/gif': '.gif',
-    'image/webp': '.webp',
-    'image/bmp': '.bmp',
-}
-
-
 def dataFolder():
     """The shared data folder."""
     return os.getenv('DATABOARD_DATA_FOLDER', '/app/data')
@@ -36,7 +21,7 @@ def inputFolder():
 
 def toReference(relativePath):
     """Prefix a relative path with the file: scheme."""
-    return f'{FILE_PREFIX}{relativePath}'
+    return f'file:{relativePath}'
 
 
 def fromReference(reference):
@@ -46,8 +31,8 @@ def fromReference(reference):
     :param reference: A file: reference or None
     :return: The path without the prefix, or None if it is not a reference.
     """
-    if isinstance(reference, str) and reference.startswith(FILE_PREFIX):
-        return reference[len(FILE_PREFIX):]
+    if isinstance(reference, str) and reference.startswith('file:'):
+        return reference[len('file:'):]
     return None
 
 
@@ -75,7 +60,15 @@ def _saveDataUri(dataUri, folder):
     """Decode a data URI and store it in the folder, returning the file name."""
     header, _, encoded = dataUri.partition(',')
     mime = header[5:].split(';')[0]
-    ext = IMAGE_EXTENSIONS.get(mime, '.jpg')
+    ext = {
+        'image/jpeg': '.jpg',
+        'image/png': '.png',
+        'image/tiff': '.tiff',
+        'image/gif': '.gif',
+        'image/webp': '.webp',
+        'image/bmp': '.bmp',
+    }
+    ext = ext.get(mime, '.jpg')
     name = f'{uuid.uuid4().hex}{ext}'
     with open(os.path.join(folder, name), 'wb') as handle:
         handle.write(base64.b64decode(encoded))

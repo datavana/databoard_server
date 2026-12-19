@@ -1,6 +1,6 @@
 requests
 fastapi
-pandas
+pandas==2.0.0
 uvicorn
 jinja2
 numpy
