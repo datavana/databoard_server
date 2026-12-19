@@ -193,6 +193,29 @@ async def homepage(request: Request):
     taskcount = None
     return templates.TemplateResponse("home.html", {"request": request, "title": "Databoard", "taskcount" : taskcount})
 
+@app.get("/tasks")
+async def tasks_list(user: Annotated[users.User, Depends(get_current_user)]):
+    """List the available task types."""
+    return {"tasks": list(TASKS.keys())}
+
+@app.get("/tasks/get")
+async def task_models(
+    user: Annotated[users.User, Depends(get_current_user)],
+    task: str = Query(..., description="The task name"),
+):
+    """
+    List the available models for a task.
+
+    Only users that have the task in their scope may list its models.
+    """
+    enforce_access(user, task)
+
+    taskObj = TASKS.get(task)
+    if taskObj is None:
+        raise HTTPException(status_code=400, detail=f"Unsupported task type '{task}'")
+
+    return {"task": task, "models": taskObj.getModels() or []}
+
 @app.post("/tasks/run")
 async def task_add(
         user: Annotated[users.User, Depends(get_current_user)],

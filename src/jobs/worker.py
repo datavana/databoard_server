@@ -14,6 +14,7 @@ from databoard_core.flows import AnnoWorkflow
 from databoard_core.flows import TripleWorkflow
 from databoard_core.flows import ParseWorkflow
 from databoard_core.flows import ImageWorkflow
+from databoard_core.clients import ParserClient, ImageClient
 from .files import resolveReference
 
 # Remove data from log
@@ -348,6 +349,17 @@ class BaseTask(Task):
         """
         pass
 
+    @classmethod
+    def getModels(cls):
+        """
+        List the available models for this task.
+
+        Tasks without a fixed model list (the LLM tasks) return None.
+
+        :return: A list of model names, or None.
+        """
+        return None
+
     def prepareSettings(self, payloadOptions):
         workflowSettings = {}
 
@@ -469,6 +481,10 @@ class ParseTask(BaseTask):
     _workflowClass = ParseWorkflow
     chunkSize = 1
 
+    @classmethod
+    def getModels(cls):
+        return ParserClient.getModels()
+
     def prepareSettings(self, payloadOptions):
         return {
             'model': payloadOptions.get('model')
@@ -503,6 +519,10 @@ class DetectTask(BaseTask):
     _workflowClass = ImageWorkflow
     chunkSize = 1
     materializeImages = True
+
+    @classmethod
+    def getModels(cls):
+        return ImageClient.getModels()
 
     def prepareSettings(self, payloadOptions):
         return {
