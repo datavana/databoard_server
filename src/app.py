@@ -266,6 +266,12 @@ async def task_add(
 
     - model: The detection model, defaults to 'lucia'.
              The model file must be available on the server or the request is rejected with status 400.
+    - conf: The confidence threshold for detections (default 0.25).
+    - iou: The non-maximum-suppression IoU threshold (default 0.45).
+    - maskConf: The confidence threshold for mask pixels; pixels below it are
+                excluded when the polygon is traced (default 0.5).
+    - simplify: How much the polygon outline is simplified, as a fraction of its
+                perimeter (default 0.005; 0 disables simplification).
     The input are file references as returned by the /upload endpoint (for example
     "file:batch/uuid.jpg"), or inline images as data URIs (for example "data:image/jpeg;base64,...").
     Inline images are stored in the shared data folder; only references are passed to the worker,

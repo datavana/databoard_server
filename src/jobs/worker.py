@@ -526,7 +526,11 @@ class DetectTask(BaseTask):
 
     def prepareSettings(self, payloadOptions):
         return {
-            'model': payloadOptions.get('model')
+            'model': payloadOptions.get('model'),
+            'conf': payloadOptions.get('conf'),
+            'iou': payloadOptions.get('iou'),
+            'maskConf': payloadOptions.get('maskConf'),
+            'simplify': payloadOptions.get('simplify'),
         }
 
     def validate(self, options):

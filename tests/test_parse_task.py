@@ -86,7 +86,7 @@ def test_model_selects_parser_and_reaches_task(client, monkeypatch):
 # The real DIO parser accepts the model end to end, when DHParser is installed.
 def test_real_parser_accepts_model(client, monkeypatch):
     pytest.importorskip('DHParser')
-    from databoard_core.clients.parser import ParserClient as RealParserClient
+    from databoard_core.clients.client_parser import ParserClient as RealParserClient
     monkeypatch.setattr(clients, 'ParserClient', RealParserClient)
 
     response = postParse(client, ['<sco><sec><par><lno>Anno domini</lno></par></sec></sco>'], {'model': 'dio'})
