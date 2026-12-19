@@ -1,6 +1,7 @@
 from typing import Annotated, Dict, List, Optional, Tuple
 from collections import defaultdict, deque
 import time
+import logging
 from fastapi import FastAPI, Depends, Request, HTTPException, Response, Query, Body, UploadFile, File
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
@@ -16,6 +17,8 @@ from .jobs import files as fileio
 from .users import users
 
 app = FastAPI()
+
+logger = logging.getLogger(__name__)
 
 # The available tasks, keyed by the 'task' field of a request. The worker
 # decides whether to keep the input in one task or split it into chunks.
@@ -355,8 +358,10 @@ async def task_add(
         return results.to_error_response(str(e), 400)
     except ValueError as e:
         result = {"state": "FAILURE", "msg": str(e)}
-    except Exception as e:
-        # Don't show messages for unexpected errors
+    except Exception:
+        # Don't show messages for unexpected errors, but log the full
+        # traceback so the failure is visible in the app container logs.
+        logger.exception("Failed to process task '%s'", payload.task)
         result = {"state": "FAILURE"}
 
     return results.to_response(result)
@@ -405,6 +410,7 @@ async def task_get(
         result = await worker.getStatus(task_id, wait, fmt=format)
         return results.to_response(result, task_id)
     except Exception as e:
+        logger.exception("Failed to get status for task '%s'", task_id)
         result = {"state":"FAILURE", "msg": str(e)}
         return results.to_response(result)
 
