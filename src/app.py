@@ -399,31 +399,6 @@ async def task_add(
 
     return results.to_response(result)
 
-
-@app.post("/upload")
-async def upload_files(
-    user: Annotated[users.User, Depends(get_current_user)],
-    _rate_limit: Annotated[None, Depends(enforce_user_rate_limit)],
-    files: List[UploadFile] = File(...)
-):
-    """
-    Upload image files for later processing.
-
-    The files are stored in a fresh folder of the shared input data folder and
-    their references are returned. Pass those references as the input of a
-    'detect' task. The images are not put into the task queue.
-
-    :param user:
-    :param files: One or more image files.
-    :return: A JSON document with the list of stored references.
-    """
-    enforce_access(user, "upload")
-    try:
-        return {"files": await fileio.saveUploads(files)}
-    except ValueError as error:
-        raise HTTPException(status_code=413, detail=str(error)) from error
-
-
 @app.get("/tasks/run/{task_id}")
 async def task_get(
     user: Annotated[users.User, Depends(get_current_user)],
@@ -474,6 +449,29 @@ async def task_count(
     )
     return response
 
+
+@app.post("/upload")
+async def upload_files(
+    user: Annotated[users.User, Depends(get_current_user)],
+    _rate_limit: Annotated[None, Depends(enforce_user_rate_limit)],
+    files: List[UploadFile] = File(...)
+):
+    """
+    Upload image files for later processing.
+
+    The files are stored in a fresh folder of the shared input data folder and
+    their references are returned. Pass those references as the input of a
+    'detect' task. The images are not put into the task queue.
+
+    :param user:
+    :param files: One or more image files.
+    :return: A JSON document with the list of stored references.
+    """
+    enforce_access(user, "upload")
+    try:
+        return {"files": await fileio.saveUploads(files)}
+    except ValueError as error:
+        raise HTTPException(status_code=413, detail=str(error)) from error
 
 @app.post("/token")
 async def token(response: Response, form_data: Annotated[OAuth2PasswordRequestForm, Depends()]) -> users.Token:
