@@ -9,6 +9,8 @@ import base64
 import os
 import uuid
 
+from databoard_core.utils import download_url
+
 def dataFolder():
     """The shared data folder."""
     return os.getenv('DATABOARD_DATA_FOLDER', '/app/data')
@@ -81,7 +83,6 @@ def _saveDataUri(dataUri, folder):
 
 def downloadImage(url, folder):
     """Download a URL and store it in the folder, returning the file name."""
-    import urllib.request
     from urllib.parse import urlparse
 
     ext = os.path.splitext(urlparse(url).path)[1].lower() or '.jpg'
@@ -89,15 +90,23 @@ def downloadImage(url, folder):
         ext = '.jpg'
 
     name = f'{uuid.uuid4().hex}{ext}'
-    try:
-        with urllib.request.urlopen(url, timeout=30) as response:
-            data = response.read()
-    except Exception as error:
-        raise ValueError(f"Cannot download image '{url}': {error}") from error
-
+    data = download_url(url)
     with open(os.path.join(folder, name), 'wb') as handle:
         handle.write(data)
     return name
+
+
+async def readLimited(file, maxBytes=10 * 1024 * 1024):
+    """Read an uploaded file, rejecting it if it exceeds maxBytes (default 10 MB)."""
+    data = bytearray()
+    while True:
+        chunk = await file.read(65536)
+        if not chunk:
+            break
+        data.extend(chunk)
+        if len(data) > maxBytes:
+            raise ValueError(f"Uploaded file '{file.filename}' exceeds {maxBytes} bytes")
+    return bytes(data)
 
 
 async def saveUploads(files):
@@ -115,8 +124,9 @@ async def saveUploads(files):
     for file in files:
         suffix = os.path.splitext(file.filename or '')[1] or '.jpg'
         name = f'{uuid.uuid4().hex}{suffix}'
+        content = await readLimited(file)
         with open(os.path.join(folder, name), 'wb') as handle:
-            handle.write(await file.read())
+            handle.write(content)
         references.append(toReference(f'{batch}/{name}'))
     return references
 

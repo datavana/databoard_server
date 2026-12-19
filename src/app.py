@@ -416,7 +416,10 @@ async def upload_files(
     :return: A JSON document with the list of stored references.
     """
     enforce_access(user, "upload")
-    return {"files": await fileio.saveUploads(files)}
+    try:
+        return {"files": await fileio.saveUploads(files)}
+    except ValueError as error:
+        raise HTTPException(status_code=413, detail=str(error)) from error
 
 
 @app.get("/tasks/run/{task_id}")
