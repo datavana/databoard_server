@@ -537,41 +537,30 @@ async def users_add(
     )
 
 
-@app.patch("/users/tier/{username}", response_model=users.PublicUser)
-async def users_patch_tier(
+@app.patch("/users/patch/{username}", response_model=users.PublicUser)
+async def users_patch(
     username: str,
     _rate_limit: Annotated[None, Depends(enforce_user_rate_limit)],
     admin: Annotated[users.User, Depends(require_admin)],
-    tier: str = Body(...)
+    tier: Optional[str] = Body(None),
+    scopes: Optional[List[str]] = Body(None),
+    rateLimit: Optional[Dict[str, Dict[str, int]]] = Body(None),
 ):
     """
-    Set the queue tier of a user (admin permissions required).
+    Update user settings (admin permissions required).
 
-    :param username:
-    :param tier: The queue tier, 'common' or 'priority'.
-    :return:
+    Only the fields that are passed are updated, so a single setting can be
+    changed without touching the others.
+
+    - tier: The queue tier, 'common' or 'priority'.
+    - scopes: The task names and 'upload' the user may access; an empty list
+              or null denies everything.
+    - rateLimit: The per-route rate limits, for example
+                 {"/tasks/run": {"requests": 10, "seconds": 60}}.
+                 Disable a limit by setting seconds to 0, deny access to a
+                 route by setting requests to 0.
     """
-    return accounts.setTier(username, tier)
-
-
-@app.patch("/users/scopes/{username}", response_model=users.PublicUser)
-async def users_patch_scopes(
-    username: str,
-    _rate_limit: Annotated[None, Depends(enforce_user_rate_limit)],
-    admin: Annotated[users.User, Depends(require_admin)],
-    scopes: Optional[List[str]] = Body(...)
-):
-    """
-    Grant or restrict the tasks a user may access (admin permissions required).
-
-    The scopes are the task names and 'upload' the user may use. Pass an empty
-    list or null to deny everything.
-
-    :param username:
-    :param scopes: A list of task names and 'upload', or None.
-    :return:
-    """
-    return accounts.setScopes(username, scopes)
+    return accounts.patchUser(username, tier=tier, scopes=scopes, rateLimit=rateLimit)
 
 @app.post("/users/disable/{username}", response_model=users.PublicUser)
 async def users_disable(
@@ -597,42 +586,6 @@ async def users_delete(
     Delete a user account  (admin permissions required).
     """
     return accounts.deleteUser(username)
-
-
-@app.patch("/users/patch/{username}", response_model=users.PublicUser)
-async def users_patch_rate_limit(
-    username: str,
-    _rate_limit: Annotated[None, Depends(enforce_user_rate_limit)],
-    admin: Annotated[users.User, Depends(require_admin)],
-    rateLimit: Dict[str, Dict[str, int]] = Body(...)
-):
-    """
-    Update rate limit configuration for a user (admin permissions required).
-
-    Pass the new rate limit configuration as JSON in the request body.
-    Example:
-    {
-      "rateLimit": {
-        "/tasks/run": {"requests": 10, "seconds": 60},
-        "/tasks/run/{task_id}": {"requests": 100, "seconds": 60}
-      }
-    }
-
-    Disable the rate limit for a route by setting seconds to 0.
-    Disable access to a route by setting requests to 0.
-
-    :param username:
-    :param admin:
-    :param rateLimit:
-    :return:
-    """
-    if username not in accounts.accounts:
-        raise HTTPException(status_code=404, detail="User not found")
-
-    user = accounts.accounts[username]
-    user["rateLimit"] = rateLimit
-    accounts.saveUsers()
-    return users.PublicUser(**user)
 
 
 # @app.get("/hash/{secret}")

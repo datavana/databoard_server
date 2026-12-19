@@ -171,38 +171,37 @@ class Accounts:
         self.saveUsers()
         return PublicUser(**self.accounts[username])  # Return safe version
 
-    def setScopes(self, username: str, scopes: List[str] = None) -> "PublicUser":
+    def patchUser(self, username: str, *, tier: Union[str, None] = None,
+                  scopes: Union[List[str], None] = None,
+                  rateLimit: Union[Dict[str, Dict[str, int]], None] = None) -> "PublicUser":
         """
-        Grant or restrict the tasks a user may access.
+        Update user settings (admin).
+
+        Only the fields that are not None are updated, so callers can change a
+        single setting without touching the others.
 
         :param username: The user to update.
-        :param scopes: A list of task names and 'upload', or None for no access.
+        :param tier: The queue tier, 'common' or 'priority', or None.
+        :param scopes: A list of task names and 'upload', or None.
+        :param rateLimit: The rate limit configuration, or None.
         :return: The updated public user.
         """
         if username not in self.accounts:
             raise HTTPException(status_code=404, detail="User not found")
 
-        self.accounts[username]["scopes"] = scopes
-        self.saveUsers()
-        return PublicUser(**self.accounts[username])
-
-    def setTier(self, username: str, tier: str) -> "PublicUser":
-        """
-        Set the queue tier of a user ('common' or 'priority').
-
-        :param username: The user to update.
-        :param tier: The tier to assign.
-        :return: The updated public user.
-        """
-        if username not in self.accounts:
-            raise HTTPException(status_code=404, detail="User not found")
-
-        if tier not in TIERS:
+        if tier is not None and tier not in TIERS:
             raise HTTPException(status_code=400, detail="Invalid tier")
 
-        self.accounts[username]["tier"] = tier
+        user = self.accounts[username]
+        if tier is not None:
+            user["tier"] = tier
+        if scopes is not None:
+            user["scopes"] = scopes
+        if rateLimit is not None:
+            user["rateLimit"] = rateLimit
+
         self.saveUsers()
-        return PublicUser(**self.accounts[username])
+        return PublicUser(**user)
 
     def disableUser(self, username: str) -> "PublicUser":
         if username not in self.accounts:
