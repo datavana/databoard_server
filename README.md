@@ -93,29 +93,54 @@ as message broker and the file system (see the data/.jobs folder) as task backen
 
 ## User management
 
-You can use the users/add, users/disable and users/delete API endpoints for user management.
-Make sure to configure the DATABOARD_SECRET_KEY in the environment variables
-as it is used for hashing. See the examples folder how to create user accounts.
+User accounts are managed with the `/users` endpoints (admin permissions required):
 
-User management is simple: All accounts are saved in data/.users/users.json.
+- `GET /users` — list all users.
+- `POST /users/add` — create a user.
+- `PATCH /users/patch/{username}` — update a user's `tier`, `scopes` or `rateLimit`.
+- `POST /users/disable/{username}` — disable a user.
+- `DELETE /users/delete/{username}` — delete a user.
 
-```
+
+All accounts are saved in `data/.users/users.json`. For the initial setup, create a root
+user by following the instructions in `examples/setupusers.py`; the root user can then
+create and manage other users. Make sure to configure the DATABOARD_SECRET_KEY in the environment variables as it is used for hashing.
+
+### User fields
+
+- `username` — the login name.
+- `password` — the password, stored as a bcrypt hash.
+- `email`, `fullname` — optional contact information.
+- `usertype` — `human`, `bot` or `admin` (default `human`).
+- `tokenExpires` — whether access tokens expire (default `true`).
+- `rateLimit` — per-route rate limits, for example
+  `{"/tasks/run": {"requests": 10, "seconds": 60}}`. Set `seconds` to `0` to disable
+  a limit, or `requests` to `0` to deny a route.
+- `scopes` — the tasks the user may access, for example
+  `["parse", "detect", "upload"]`. Admins can access everything; other users can only
+  access their scopes. Empty or `null` denies everything. The available task names are
+  `summarize`, `coding`, `triples`, `annotate`, `parse` and `detect`. In addition, the 'upload' scope can be granted.
+- `tier` — the queue tier, `common` or `priority` (default `common`).
+  Priority users' tasks are routed to the priority queue.
+
+Example account:
+
+```json
 {
   "root": {
     "username": "root",
     "fullname": "Root User",
-    "email": ""
-    "usertype": "root",
+    "email": "",
+    "usertype": "admin",
     "password": "HASHEDPASSWORD",
     "tokenVersion": 1,
     "tokenExpires": true,
-    "disabled": false
+    "disabled": false,
+    "scopes": null,
+    "tier": "common"
   }
 }
 ```
-
-For the initial setup, create a root user account by following the instructions
-in `examples/setupusers.py`. The root user can create other users and manage them.
 
 # Deployment
 

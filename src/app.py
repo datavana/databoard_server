@@ -517,17 +517,18 @@ async def users_add(
     """
     Add a user (admin permissions required).
 
-    :param admin:
-    :param username:
-    :param password:
-    :param email:
-    :param fullname:
-    :param usertype:
-    :param tokenExpires:
-    :param scopes: The task names and 'upload' the user may access,
-                   or None for no access.
-    :param tier: The queue tier, 'common' or 'priority'.
-    :return:
+    - username: The login name.
+    - password: The password (stored as a bcrypt hash).
+    - email: An optional e-mail address.
+    - fullname: An optional display name.
+    - usertype: One of 'human', 'bot' or 'admin' (default 'human').
+    - tokenExpires: Whether access tokens expire (default true).
+    - rateLimit: Per-route rate limits, for example
+                 {"/tasks/run": {"requests": 10, "seconds": 60}}.
+    - scopes: The tasks and 'upload' the user may access, for example
+              ["parse", "detect", "upload"]. Admins can access everything;
+              other users only their scopes (empty or null denies everything).
+    - tier: The queue tier, 'common' or 'priority'.
     """
     return accounts.addUser(
         username=username,
@@ -574,10 +575,7 @@ async def users_disable(
     admin: Annotated[users.User, Depends(require_admin)]
 ):
     """
-    Disable a user account  (admin permissions required).
-    :param username:
-    :param admin:
-    :return:
+    Disable a user account (admin permissions required).
     """
     return accounts.disableUser(username)
 
