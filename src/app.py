@@ -222,7 +222,7 @@ async def task_add(
         _rate_limit: Annotated[None, Depends(enforce_user_rate_limit)],
         request: Request,
         payload: payloads.TaskInput,
-        wait: conint(ge=0, le=10) = 0
+        wait: conint(ge=0, le=10) = 1
 ):
     """
     Generate a task
@@ -405,7 +405,7 @@ async def task_get(
     user: Annotated[users.User, Depends(get_current_user)],
     _rate_limit: Annotated[None, Depends(enforce_user_rate_limit)],
     task_id: str,
-    wait: conint(ge=0, le=10) = 0,
+    wait: conint(ge=0, le=10) = 1,
     format: str = "batch"
 ):
     """
