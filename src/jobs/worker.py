@@ -529,7 +529,7 @@ class DetectTask(BaseTask):
             'model': payloadOptions.get('model'),
             'conf': payloadOptions.get('conf'),
             'iou': payloadOptions.get('iou'),
-            'maskConf': payloadOptions.get('maskConf'),
+            'maskconf': payloadOptions.get('maskconf'),
             'simplify': payloadOptions.get('simplify'),
             'rectify': payloadOptions.get('rectify'),
         }
